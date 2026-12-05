@@ -97,12 +97,18 @@ function fixUntranslatableNames(orig, zh) {
   // 来源品牌名一律保留英文。带括号的变体先换，否则裸换后会留下
   // "Andrew Aziz（Andrew Aziz）" 的重复。兹/茲做成可选，并同时覆盖
   // 繁体写法，以防模型在简体输出里混进繁体字。
+  // 分隔符教训（2026-12-05 实测）：模型用的中圆点是 U+2027 ‧（中文
+  // 译名标准间隔号），不在旧的 [·•・\s] 里，guard 两次漏网都是因为
+  // 它。分隔符类现已放宽到所有常见圆点／顿号／句点（node 实测 8 种
+  // 写法全过：‧ ． . · • ・ 、 ﹒ 无分隔符）。
+  const AZIZ_SEP = "[·•・‧．.、﹒﹑,，\\s]*";
   if (/andrew aziz/i.test(orig || "")) {
+    const re = (s) => new RegExp(s, "g");
     out = out
-      .replace(/安德鲁[·•・\s]*阿齐兹?（Andrew Aziz）/g, "Andrew Aziz")
-      .replace(/安德鲁[·•・\s]*阿齐兹?/g, "Andrew Aziz")
-      .replace(/安德魯[·•・\s]*阿齊茲?（Andrew Aziz）/g, "Andrew Aziz")
-      .replace(/安德魯[·•・\s]*阿齊茲?/g, "Andrew Aziz");
+      .replace(re(`安德鲁${AZIZ_SEP}阿齐兹?（Andrew Aziz）`), "Andrew Aziz")
+      .replace(re(`安德鲁${AZIZ_SEP}阿齐兹?`), "Andrew Aziz")
+      .replace(re(`安德魯${AZIZ_SEP}阿齊茲?（Andrew Aziz）`), "Andrew Aziz")
+      .replace(re(`安德魯${AZIZ_SEP}阿齊茲?`), "Andrew Aziz");
   }
   if (/bear bull traders/i.test(orig || "")) {
     out = out
