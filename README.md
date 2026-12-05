@@ -5,7 +5,9 @@ Free X → Bark monitor: polls @unusual_whales, @Cheddarflow and
 Chinese, pushes to Bark (iPhone + iPad). @BearBullTraders (Andrew Aziz,
 added 2026-12-05) is polled the same way but pushed to Discord instead
 of Bark — same channel as the watchlist-news push, via the
-`DISCORD_WEBHOOK_URL` secret on the delivery Worker.
+`DISCORD_WEBHOOK_URL` secret on the delivery Worker. His Discord posts
+are converted to Traditional Chinese (HK) after translation (user asked
+for Traditional 2026-12-05); the other three handles stay Simplified.
 
 Chain: Cloudflare Worker cron `* * * * *` → `workflow_dispatch` → GitHub
 Actions (public repo, unlimited standard-runner minutes) → `poll.py` with
