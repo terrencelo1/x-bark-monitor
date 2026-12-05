@@ -104,11 +104,12 @@ function fixUntranslatableNames(orig, zh) {
   const AZIZ_SEP = "[·•・‧．.、﹒﹑,，\\s]*";
   if (/andrew aziz/i.test(orig || "")) {
     const re = (s) => new RegExp(s, "g");
+    // 齐/济两种译法都覆盖（模型两种都写过）。
     out = out
-      .replace(re(`安德鲁${AZIZ_SEP}阿齐兹?（Andrew Aziz）`), "Andrew Aziz")
-      .replace(re(`安德鲁${AZIZ_SEP}阿齐兹?`), "Andrew Aziz")
-      .replace(re(`安德魯${AZIZ_SEP}阿齊茲?（Andrew Aziz）`), "Andrew Aziz")
-      .replace(re(`安德魯${AZIZ_SEP}阿齊茲?`), "Andrew Aziz");
+      .replace(re(`安德鲁${AZIZ_SEP}(阿齐|阿济)兹?（Andrew Aziz）`), "Andrew Aziz")
+      .replace(re(`安德鲁${AZIZ_SEP}(阿齐|阿济)兹?`), "Andrew Aziz")
+      .replace(re(`安德魯${AZIZ_SEP}(阿齊|阿濟)茲?（Andrew Aziz）`), "Andrew Aziz")
+      .replace(re(`安德魯${AZIZ_SEP}(阿齊|阿濟)茲?`), "Andrew Aziz");
   }
   if (/bear bull traders/i.test(orig || "")) {
     out = out
@@ -611,7 +612,8 @@ async function convertToTraditional(env, text) {
             content:
               "You convert Simplified Chinese text into Traditional Chinese as used in Hong Kong. " +
               "Output ONLY the converted text, nothing else. Do not translate, summarize, add, omit or rephrase anything. " +
-              "Keep every English word, name, stock ticker, number, percentage and symbol exactly unchanged. Keep punctuation as-is.",
+              "Keep every English word, name, stock ticker, number, percentage and symbol exactly unchanged. Keep punctuation as-is. " +
+              "The name Andrew Aziz must stay exactly as Andrew Aziz; never transliterate it into Chinese.",
           },
           { role: "user", content: chunk },
         ],
@@ -649,6 +651,12 @@ async function pushOne(env, tweet) {
   if (label === "Andrew Aziz") {
     const tw = await convertToTraditional(env, zhText);
     if (tw) { zhText = tw; via = `${via}+tw`; }
+    // The converter itself re-transliterates names the translation kept
+    // in English (observed 3/3 runs: Andrew Aziz -> 安德魯·阿齊茲
+    // despite the "keep English unchanged" prompt), so re-apply the
+    // name guard to the converted text — the Traditional variants in
+    // fixUntranslatableNames cover the converted form.
+    zhText = fixUntranslatableNames(text, zhText);
   }
   const t = sgtTime(tweet.created_at);
   const body = t ? `${zhText} (${t} SGT)` : zhText;
