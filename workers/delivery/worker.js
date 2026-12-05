@@ -7,12 +7,18 @@
  * (llama-3.1-8b-instruct-fp8-fast, same glossary / billion guard /
  * TRIM LOSSES guard as tg-firstsquawk-translate — the translation code
  * below is copied verbatim from that Worker), then pushes Bark to
- * iPhone + iPad (level=timeSensitive, group per source).
+ * iPhone + iPad (level=timeSensitive, group per source) — except
+ * Andrew Aziz (added 2026-12-05), whose posts go to Discord instead
+ * of Bark, same channel as the watchlist-news push.
  *
  * Env (secrets, never in code):
  *   WORKER_TOKEN  shared token poll.py must send as Bearer
  *   BARK_KEY      iPhone Bark key (22-char, from Bark app)
  *   BARK_KEY_IPAD iPad Bark key
+ *   DISCORD_WEBHOOK_URL  Discord channel webhook URL (Andrew Aziz only).
+ *     Set with deploy_delivery.py --discord-webhook-stdin; Cloudflare
+ *     never lets anyone read a secret value back, so if it is lost the
+ *     user has to paste the {id}/{token} suffix again (same as 2026-12-03).
  * Bindings:
  *   AI  Workers AI binding
  *   STATE KV namespace (x-bark-state): last:<source> + seen:<tweet id>
@@ -478,7 +484,32 @@ async function sendBark(env, title, body, group, url) {
 function sourceLabel(source) {
   if (source === "Unusual Whales") return "Unusual Whales";
   if (source === "Cheddarflow") return "Cheddarflow";
+  if (source === "Andrew Aziz") return "Andrew Aziz";
   return String(source || "X");
+}
+
+// Discord push (added 2026-12-05, Andrew Aziz only). Same channel as the
+// watchlist-news push; same one-message format (bold title, body, link —
+// Discord auto-embeds the X link as a preview card). Content caps at
+// 2000 characters; Discord answers 204 No Content on success.
+async function sendDiscord(env, title, body, url) {
+  const webhook = (env.DISCORD_WEBHOOK_URL || "").trim();
+  if (!webhook) return { ok: false, error: "DISCORD_WEBHOOK_URL not configured" };
+  const content = [`**${title}**`, body, url].filter(Boolean).join("\n").slice(0, 2000);
+  try {
+    const resp = await fetch(webhook, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content }),
+    });
+    if (!resp.ok) {
+      const detail = await resp.text().catch(() => "");
+      return { ok: false, status: resp.status, detail: detail.slice(0, 200) };
+    }
+    return { ok: true, status: resp.status };
+  } catch (e) {
+    return { ok: false, error: String(e) };
+  }
 }
 
 // Tweet time as "5:16pm" in SGT (Asia/Singapore, 12-hour). Uses the tweet's
@@ -509,6 +540,13 @@ async function pushOne(env, tweet) {
   if (!tr.zh || tr.zh === text) return { skipped: "no translation", id: tweet.id };
   const t = sgtTime(tweet.created_at);
   const body = t ? `${stripDividerLines(tr.zh)} (${t} SGT)` : stripDividerLines(tr.zh);
+  // Andrew Aziz goes to Discord, not Bark (user 2026-12-05). Everyone
+  // else keeps the existing Bark route. The KV seen:/last: writes in the
+  // /ingest handler key off r.ok either way, so dedupe is unchanged.
+  if (label === "Andrew Aziz") {
+    const dc = await sendDiscord(env, label, body, tweet.url || "");
+    return { ok: dc.ok, id: tweet.id, via: tr.via, discord: dc, body };
+  }
   const bk = await sendBark(env, label, body, label, tweet.url || "");
   return { ok: bk.ok, id: tweet.id, via: tr.via, bark: bk, body };
 }
@@ -523,7 +561,7 @@ export default {
       const kv = env.STATE;
       const out = {};
       if (kv) {
-        for (const s of ["Unusual Whales", "Cheddarflow", "Walter Bloomberg"]) {
+        for (const s of ["Unusual Whales", "Cheddarflow", "Walter Bloomberg", "Andrew Aziz"]) {
           out[`last:${s}`] = await kv.get(`last:${s}`);
         }
       }
@@ -587,6 +625,29 @@ export default {
       const pushed = results.filter((r) => r.ok).length;
       return new Response(JSON.stringify({ ok: true, received: tweets.length, pushed, results }), {
         status: 200, headers: { "Content-Type": "application/json" },
+      });
+    }
+    // Generic push (added 2026-12-03 for the news Space): POST /push with
+    // {title, body, group, url}. Sends a Bark push WITHOUT translation —
+    // the caller supplies the already-translated title/body. Auth: the same
+    // WORKER_TOKEN as /ingest. Used by the watchlist-news-push Worker.
+    // NOTE: worker.js is the source of truth (edited 2026-11-27+ for sgtTime,
+    // Walter Bloomberg, /push). build_delivery.py is STALE (2026-11-26) and
+    // would clobber these if re-run — do not re-run it without syncing.
+    if (request.method === "POST" && url.pathname === "/push") {
+      const token = (env.WORKER_TOKEN || "").trim();
+      if (token) {
+        const got = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+        if (got !== token) return new Response("forbidden", { status: 403 });
+      }
+      let payload = null;
+      try { payload = await request.json(); } catch { return new Response("bad json", { status: 400 }); }
+      const title = String((payload && payload.title) || "").trim();
+      const body = String((payload && payload.body) || "").trim();
+      if (!title && !body) return new Response("empty", { status: 400 });
+      const bk = await sendBark(env, title || "新聞推送", body, String((payload && payload.group) || "新聞推送"), String((payload && payload.url) || ""));
+      return new Response(JSON.stringify({ ok: bk.ok, bark: bk }), {
+        status: bk.ok ? 200 : 500, headers: { "Content-Type": "application/json" },
       });
     }
     return new Response("not found", { status: 404 });
