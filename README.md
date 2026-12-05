@@ -1,13 +1,16 @@
 # x-bark-monitor
 
-Free X → Bark monitor: polls @unusual_whales, @Cheddarflow and
-@DeItaone (Walter Bloomberg) every minute, translates to Simplified
-Chinese, pushes to Bark (iPhone + iPad). @BearBullTraders (Andrew Aziz,
-added 2026-12-05) is polled the same way but pushed to Discord instead
-of Bark — same channel as the watchlist-news push, via the
-`DISCORD_WEBHOOK_URL` secret on the delivery Worker. His Discord posts
-are converted to Traditional Chinese (HK) after translation (user asked
-for Traditional 2026-12-05); the other three handles stay Simplified.
+Free X → Bark monitor: polls @unusual_whales, @Cheddarflow,
+@DeItaone (Walter Bloomberg) and four short sellers — @muddywatersre
+(Muddy Waters Research), @CitronResearch, @KerrisdaleCap and
+@hntrbrkmedia (Hunterbrook), added 2026-12-06 — every minute,
+translates to Simplified Chinese, pushes to Bark (iPhone + iPad).
+@BearBullTraders (Andrew Aziz, added 2026-12-05) is polled the same
+way but pushed to Discord instead of Bark — same channel as the
+watchlist-news push, via the `DISCORD_WEBHOOK_URL` secret on the
+delivery Worker. His Discord posts are converted to Traditional
+Chinese (HK) after translation (user asked for Traditional 2026-12-05);
+the other handles stay Simplified.
 
 Chain: Cloudflare Worker cron `* * * * *` → `workflow_dispatch` → GitHub
 Actions (public repo, unlimited standard-runner minutes) → `poll.py` with
@@ -46,7 +49,9 @@ Bark keys (22-char, iPhone + iPad) live in the delivery Worker, never here.
   `get_user_tweets`, oldest-first, POST candidates to `WORKER_URL`.
   User IDs are resolved live via `get_user_by_screen_name`; fallbacks are
   unusual_whales 1200616796295847936, Cheddarflow 1004137473679679488 (IDInfo, 2026-11-26),
-  DeItaone 2704294333 (2026-11-27), BearBullTraders 900886328274898944 (fxtwitter, 2026-12-05).
+  DeItaone 2704294333 (2026-11-27), BearBullTraders 900886328274898944 (fxtwitter, 2026-12-05),
+  muddywatersre 168679374, CitronResearch 236953420, KerrisdaleCap 486139568,
+  hntrbrkmedia 1722264444322111488 (fxtwitter / live browser, 2026-12-06).
 - `requirements.txt` — `twifork[impersonate]`
 - `workers/trigger/` — Cloudflare Worker, one dispatch per minute.
 - `workers/delivery/` — translate+Bark Worker (KV dedupe, Workers AI
@@ -72,9 +77,11 @@ Worker trigger 0s + Actions queue/boot 20-30s + pip (cached) ~5s
 
 - X changes GraphQL every 2-4 weeks → upgrade twifork + re-export cookies.
 - Cookie stale → `is_logged_in()` false → poll.py exits non-zero; check the run log.
-- Rate limit: `get_user_tweets` 50 / 15 min per account; 4 handles × 1/min = 240/hr,
-  over the 200/hr paper budget — but the 3-handle setup (180/hr) has run clean since
-  2026-11-27, and a failed poll is graceful (the next minute's latest-10 fetch
-  recovers missed tweets inside the 3h staleness window). Watch the Actions logs
-  for a day after adding the 4th handle; if rate-limit errors appear, poll Aziz
-  on alternate minutes.
+- Rate limit: `get_user_tweets` 50 / 15 min per account; 8 handles × 1/min = 480/hr,
+  well over the 200/hr paper budget — but the 3-handle setup (180/hr) ran clean
+  since 2026-11-27 and the 4-handle setup (240/hr) ran clean since 2026-12-05,
+  so the paper figure is conservative; a failed poll is graceful anyway (the
+  next minute's latest-10 fetch recovers missed tweets inside the 3h staleness
+  window). Watch the Actions logs for a day after adding handles 5-8; if
+  rate-limit errors appear, poll the four short sellers on alternate minutes
+  (their posts are rare, so a 2-minute delay costs nothing).
