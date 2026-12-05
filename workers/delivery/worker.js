@@ -681,7 +681,7 @@ export default {
       const kv = env.STATE;
       const out = {};
       if (kv) {
-        for (const s of ["Unusual Whales", "Cheddarflow", "Walter Bloomberg", "Andrew Aziz"]) {
+        for (const s of ["Unusual Whales", "Cheddarflow", "Walter Bloomberg", "Andrew Aziz", "Muddy Waters Research", "Citron Research", "Kerrisdale Capital", "Hunterbrook"]) {
           out[`last:${s}`] = await kv.get(`last:${s}`);
         }
       }
