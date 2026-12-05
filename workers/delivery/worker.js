@@ -93,12 +93,16 @@ function fixUntranslatableNames(orig, zh) {
       .replace(/车打流/g, "Cheddarflow");
   }
   // 2026-12-05: Andrew Aziz 的名字也会被音译（实测 "安德鲁·阿齐兹
-  // （Andrew Aziz）"），来源品牌名一律保留英文。带括号的变体先换，
-  // 否则裸换后会留下 "Andrew Aziz（Andrew Aziz）" 的重复。
+  // （Andrew Aziz）"，还有一次模型把兹都丢了，只剩 "安德鲁·阿齐"），
+  // 来源品牌名一律保留英文。带括号的变体先换，否则裸换后会留下
+  // "Andrew Aziz（Andrew Aziz）" 的重复。兹/茲做成可选，并同时覆盖
+  // 繁体写法，以防模型在简体输出里混进繁体字。
   if (/andrew aziz/i.test(orig || "")) {
     out = out
-      .replace(/安德鲁[·•・\s]*阿齐兹（Andrew Aziz）/g, "Andrew Aziz")
-      .replace(/安德鲁[·•・\s]*阿齐兹/g, "Andrew Aziz");
+      .replace(/安德鲁[·•・\s]*阿齐兹?（Andrew Aziz）/g, "Andrew Aziz")
+      .replace(/安德鲁[·•・\s]*阿齐兹?/g, "Andrew Aziz")
+      .replace(/安德魯[·•・\s]*阿齊茲?（Andrew Aziz）/g, "Andrew Aziz")
+      .replace(/安德魯[·•・\s]*阿齊茲?/g, "Andrew Aziz");
   }
   if (/bear bull traders/i.test(orig || "")) {
     out = out
@@ -545,14 +549,48 @@ function sgtTime(iso) {
   return `${h}:${m}${ap}`;
 }
 
+// Deterministic cleanup for the LLM script conversion (added 2026-12-05):
+// the converter is near-deterministic but occasionally leaves a lone
+// Simplified character behind (first test run: "这" survived as 这 while
+// everything around it converted). This map only holds characters with
+// exactly ONE Traditional counterpart — anything ambiguous (发 發/髮,
+// 干 幹/乾, 复 復/複, 里 裡/里, 只 只/隻) is deliberately left out,
+// because a wrong deterministic guess is worse than a missed character.
+// Simplified-only characters and Traditional characters are disjoint sets
+// (except the characters identical in both scripts, which are not in the
+// map), so applying it to already-Traditional text is a no-op.
+const SIMP_TO_TRAD = {
+  "这": "這", "说": "說", "话": "話", "请": "請", "让": "讓", "对": "對",
+  "个": "個", "为": "為", "头": "頭", "龙": "龍", "贝": "貝", "涨": "漲",
+  "盘": "盤", "线": "線", "买": "買", "卖": "賣", "读": "讀", "国": "國",
+  "会": "會", "来": "來", "时": "時", "间": "間", "实": "實", "体": "體",
+  "还": "還", "过": "過", "进": "進", "远": "遠", "连": "連", "选": "選",
+  "关": "關", "开": "開", "马": "馬", "风": "風", "险": "險", "机": "機",
+  "权": "權", "证": "證", "财": "財", "报": "報", "达": "達", "运": "運",
+  "劳": "勞", "动": "動", "长": "長", "门": "門", "问": "問", "听": "聽",
+  "认": "認", "识": "識", "观": "觀", "点": "點", "热": "熱", "势": "勢",
+  "声": "聲", "处": "處", "备": "備", "与": "與", "从": "從", "给": "給",
+  "虽": "雖", "边": "邊", "亿": "億", "万": "萬", "乐": "樂", "惊": "驚",
+  "评": "評", "论": "論", "续": "續", "约": "約", "纪": "紀", "录": "錄",
+  "层": "層", "属": "屬", "额": "額", "预": "預", "测": "測", "据": "據",
+  "数": "數", "后": "後",
+};
+const SIMP_TO_TRAD_RE = new RegExp(`[${Object.keys(SIMP_TO_TRAD).join("")}]`, "g");
+
+function fixSimplifiedLeftovers(text) {
+  return String(text || "").replace(SIMP_TO_TRAD_RE, (ch) => SIMP_TO_TRAD[ch] || ch);
+}
+
 // Traditional conversion (added 2026-12-05, Andrew Aziz Discord route).
 // The Discord channel (news push, workbench) is Traditional Chinese (HK),
 // but the translation pipeline outputs Simplified with all its guards
 // (glossary / billion / TRIM / close). Converting the finished Simplified
 // text keeps every guard working unchanged: one extra LLM call,
-// temperature 0 — script conversion is near-deterministic. Returns "" on
-// failure so the caller falls back to the Simplified text instead of
-// dropping the post. Long texts are converted per chunk, like translation.
+// temperature 0 — script conversion is near-deterministic — plus the
+// deterministic cleanup above for the odd character the model misses.
+// Returns "" on failure so the caller falls back to the Simplified text
+// instead of dropping the post. Long texts are converted per chunk,
+// like translation.
 async function convertToTraditional(env, text) {
   const clean = String(text || "").trim();
   if (!clean) return "";
@@ -581,7 +619,9 @@ async function convertToTraditional(env, text) {
     }
     parts.push(chunk); // this chunk stays Simplified rather than dropping the post
   }
-  return dedupeSentences(parts.join("\n"));
+  // Deterministic pass over the joined result: catches the odd Simplified
+  // character the model missed, and also tidies chunks whose LLM call failed.
+  return dedupeSentences(fixSimplifiedLeftovers(parts.join("\n")));
 }
 
 async function pushOne(env, tweet) {
