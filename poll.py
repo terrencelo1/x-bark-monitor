@@ -1,11 +1,13 @@
 """Poller for x-bark-monitor (scheme 2).
 
 Fetches the latest tweets for Unusual Whales + Cheddarflow + Walter Bloomberg
-+ Andrew Aziz via twifork and POSTs candidates to the translate+push Worker.
-The Worker owns dedupe (KV, only writes on new posts), translation, and the
-push — Bark for the first three handles, Discord for Andrew Aziz (added
-2026-12-05 at the user's request). This script does NOT push directly and
-does NOT store state locally, because every Actions run is a fresh machine.
++ Andrew Aziz + four short sellers (Muddy Waters, Citron, Kerrisdale,
+Hunterbrook — added 2026-12-06) via twifork and POSTs candidates to the
+translate+push Worker. The Worker owns dedupe (KV, only writes on new
+posts), translation, and the push — Bark for all handles except Andrew
+Aziz, who goes to Discord (added 2026-12-05 at the user's request).
+This script does NOT push directly and does NOT store state locally,
+because every Actions run is a fresh machine.
 
 Secrets (env, from GitHub Secrets — never commit real values):
   X_AUTH_TOKEN, X_CT0 — spare/burner X account cookies ONLY, never the
@@ -35,6 +37,17 @@ HANDLES = [
     # User ID 900886328274898944 resolved 2026-12-05 via fxtwitter
     # (profile: 123,797 followers, joined Aug 2017, matches the screenshot).
     {"label": "Andrew Aziz", "screen_name": "BearBullTraders", "fallback_id": "900886328274898944"},
+    # Four short sellers added 2026-12-06 — Bark push (same as the flow
+    # accounts). All IDs resolved 2026-12-06 via fxtwitter, except Muddy
+    # Waters (fxtwitter 404'd twice; resolved via live browser, same JSON).
+    # Hunterbrook is @hntrbrkmedia — @Hunterbrook is a squatted handle
+    # (Sandra Brewster, 4 followers, 0 tweets) and @HunterbrookMedia does
+    # not exist. Their posts are rare (a few per week each), so the added
+    # KV/translation load is negligible; the cost is 4 more poll calls/min.
+    {"label": "Muddy Waters Research", "screen_name": "muddywatersre", "fallback_id": "168679374"},
+    {"label": "Citron Research", "screen_name": "CitronResearch", "fallback_id": "236953420"},
+    {"label": "Kerrisdale Capital", "screen_name": "KerrisdaleCap", "fallback_id": "486139568"},
+    {"label": "Hunterbrook", "screen_name": "hntrbrkmedia", "fallback_id": "1722264444322111488"},
 ]
 
 MAX_PER_HANDLE = 10
