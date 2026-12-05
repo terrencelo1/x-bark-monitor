@@ -16,6 +16,10 @@
  *   BARK_KEY      iPhone Bark key (22-char, from Bark app)
  *   BARK_KEY_IPAD iPad Bark key
  *   DISCORD_WEBHOOK_URL  Discord channel webhook URL (Andrew Aziz only).
+ *     The Discord route translates to Simplified first (same pipeline +
+ *     guards as Bark), then converts the finished text to Traditional
+ *     Chinese (HK) — the Discord channel's convention — with one extra
+ *     LLM call (convertToTraditional, added 2026-12-05).
  *     Set with deploy_delivery.py --discord-webhook-stdin; Cloudflare
  *     never lets anyone read a secret value back, so if it is lost the
  *     user has to paste the {id}/{token} suffix again (same as 2026-12-03).
@@ -541,6 +545,45 @@ function sgtTime(iso) {
   return `${h}:${m}${ap}`;
 }
 
+// Traditional conversion (added 2026-12-05, Andrew Aziz Discord route).
+// The Discord channel (news push, workbench) is Traditional Chinese (HK),
+// but the translation pipeline outputs Simplified with all its guards
+// (glossary / billion / TRIM / close). Converting the finished Simplified
+// text keeps every guard working unchanged: one extra LLM call,
+// temperature 0 — script conversion is near-deterministic. Returns "" on
+// failure so the caller falls back to the Simplified text instead of
+// dropping the post. Long texts are converted per chunk, like translation.
+async function convertToTraditional(env, text) {
+  const clean = String(text || "").trim();
+  if (!clean) return "";
+  const chunks = splitIntoChunks(clean);
+  const parts = [];
+  for (const chunk of chunks) {
+    try {
+      const out = await env.AI.run("@cf/meta/llama-3.1-8b-instruct-fp8-fast", {
+        messages: [
+          {
+            role: "system",
+            content:
+              "You convert Simplified Chinese text into Traditional Chinese as used in Hong Kong. " +
+              "Output ONLY the converted text, nothing else. Do not translate, summarize, add, omit or rephrase anything. " +
+              "Keep every English word, name, stock ticker, number, percentage and symbol exactly unchanged. Keep punctuation as-is.",
+          },
+          { role: "user", content: chunk },
+        ],
+        max_tokens: 2048,
+        temperature: 0,
+      });
+      const converted = out && out.response ? stripDividerLines(String(out.response).trim()) : "";
+      if (converted) { parts.push(converted); continue; }
+    } catch (e) {
+      console.log("traditional conversion failed, keeping Simplified:", String(e).slice(0, 120));
+    }
+    parts.push(chunk); // this chunk stays Simplified rather than dropping the post
+  }
+  return dedupeSentences(parts.join("\n"));
+}
+
 async function pushOne(env, tweet) {
   const label = sourceLabel(tweet.source);
   const text = extractTweetBody(tweet.text || "");
@@ -553,17 +596,25 @@ async function pushOne(env, tweet) {
     return { skipped: "translate failed", id: tweet.id };
   }
   if (!tr.zh || tr.zh === text) return { skipped: "no translation", id: tweet.id };
+  // Andrew Aziz → Discord is Traditional (HK); everyone else stays
+  // Simplified. Convert after all Simplified guards have run.
+  let zhText = stripDividerLines(tr.zh);
+  let via = tr.via;
+  if (label === "Andrew Aziz") {
+    const tw = await convertToTraditional(env, zhText);
+    if (tw) { zhText = tw; via = `${via}+tw`; }
+  }
   const t = sgtTime(tweet.created_at);
-  const body = t ? `${stripDividerLines(tr.zh)} (${t} SGT)` : stripDividerLines(tr.zh);
+  const body = t ? `${zhText} (${t} SGT)` : zhText;
   // Andrew Aziz goes to Discord, not Bark (user 2026-12-05). Everyone
   // else keeps the existing Bark route. The KV seen:/last: writes in the
   // /ingest handler key off r.ok either way, so dedupe is unchanged.
   if (label === "Andrew Aziz") {
     const dc = await sendDiscord(env, label, body, tweet.url || "");
-    return { ok: dc.ok, id: tweet.id, via: tr.via, discord: dc, body };
+    return { ok: dc.ok, id: tweet.id, via, discord: dc, body };
   }
   const bk = await sendBark(env, label, body, label, tweet.url || "");
-  return { ok: bk.ok, id: tweet.id, via: tr.via, bark: bk, body };
+  return { ok: bk.ok, id: tweet.id, via, bark: bk, body };
 }
 
 export default {
