@@ -1,10 +1,11 @@
 """Poller for x-bark-monitor (scheme 2).
 
 Fetches the latest tweets for Unusual Whales + Cheddarflow + Walter Bloomberg
-via twifork and POSTs candidates to the translate+Bark Worker. The Worker owns dedupe
-(KV, only writes on new posts), translation, and the Bark push — this
-script does NOT push Bark directly and does NOT store state locally,
-because every Actions run is a fresh machine.
++ Andrew Aziz via twifork and POSTs candidates to the translate+push Worker.
+The Worker owns dedupe (KV, only writes on new posts), translation, and the
+push — Bark for the first three handles, Discord for Andrew Aziz (added
+2026-12-05 at the user's request). This script does NOT push directly and
+does NOT store state locally, because every Actions run is a fresh machine.
 
 Secrets (env, from GitHub Secrets — never commit real values):
   X_AUTH_TOKEN, X_CT0 — spare/burner X account cookies ONLY, never the
@@ -29,6 +30,11 @@ HANDLES = [
     # Walter Bloomberg (@DeItaone, ~53 posts/day) added 2026-11-27.
     # User ID resolved live 2026-11-27: 2704294333.
     {"label": "Walter Bloomberg", "screen_name": "DeItaone", "fallback_id": "2704294333"},
+    # Andrew Aziz (@BearBullTraders, day trader, author of "Mastering
+    # Trading Psychology") added 2026-12-05 — Discord push only, NOT Bark.
+    # User ID 900886328274898944 resolved 2026-12-05 via fxtwitter
+    # (profile: 123,797 followers, joined Aug 2017, matches the screenshot).
+    {"label": "Andrew Aziz", "screen_name": "BearBullTraders", "fallback_id": "900886328274898944"},
 ]
 
 MAX_PER_HANDLE = 10
@@ -86,9 +92,18 @@ PROMO_PATTERNS = [
         r"\bgiveaway\b",
         r"\bfree trial\b",
         r"\blimited time\b",
-        r"\bjoin (unusual whales|cheddarflow|us)\b",
+        r"\bjoin (unusual whales|cheddarflow|bear bull|us)\b",
         r"\bflash sale\b",
         r"\bon sale\b",
+        # Andrew Aziz (@BearBullTraders) promos (added 2026-12-05): his
+        # feed mixes trade recaps with book / course / Discord funnels.
+        # A market post never links his own site or a Discord invite.
+        r"\bjoin bear bull\b",
+        r"\bdiscord\.com/invite\b",
+        r"\bbearbulltraders\.com\b",
+        r"\bmy (new )?book\b",
+        r"\bgrab your copy\b",
+        r"\bfree\b.{0,25}\b(class|webinar|workshop|course)\b",
     ]
 ]
 
