@@ -55,7 +55,8 @@ const GLOSSARY =
   "TRIMMED GAINS=收窄涨幅, PARE LOSSES=收窄跌幅, PARE GAINS=收窄涨幅, " +
   "NARROW LOSSES=收窄跌幅, EXTEND LOSSES=扩大跌幅, EXTEND GAINS=扩大涨幅, " +
   "ANTHROPIC=Anthropic, OPENAI=OpenAI, " +
-  "UNUSUAL WHALES=Unusual Whales, CHEDDARFLOW=Cheddarflow";
+  "UNUSUAL WHALES=Unusual Whales, CHEDDARFLOW=Cheddarflow, " +
+  "ANDREW AZIZ=Andrew Aziz, BEAR BULL TRADERS=Bear Bull Traders";
 
 // 兜底：prompt 里的术语表只是提示，8B 小模型仍可能无视（Anthropic
 // 就翻车过一次）。原文含 Anthropic 时，译文里出现的人类学／音译一律
@@ -86,6 +87,20 @@ function fixUntranslatableNames(orig, zh) {
       .replace(/切达福洛/g, "Cheddarflow")
       .replace(/奶酪流/g, "Cheddarflow")
       .replace(/车打流/g, "Cheddarflow");
+  }
+  // 2026-12-05: Andrew Aziz 的名字也会被音译（实测 "安德鲁·阿齐兹
+  // （Andrew Aziz）"），来源品牌名一律保留英文。带括号的变体先换，
+  // 否则裸换后会留下 "Andrew Aziz（Andrew Aziz）" 的重复。
+  if (/andrew aziz/i.test(orig || "")) {
+    out = out
+      .replace(/安德鲁[·•・\s]*阿齐兹（Andrew Aziz）/g, "Andrew Aziz")
+      .replace(/安德鲁[·•・\s]*阿齐兹/g, "Andrew Aziz");
+  }
+  if (/bear bull traders/i.test(orig || "")) {
+    out = out
+      .replace(/熊牛交易者/g, "Bear Bull Traders")
+      .replace(/熊牛交易员/g, "Bear Bull Traders")
+      .replace(/熊牛交易商/g, "Bear Bull Traders");
   }
   return out;
 }
