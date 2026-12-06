@@ -8,9 +8,10 @@ translates to Simplified Chinese, pushes to Bark (iPhone + iPad).
 @BearBullTraders (Andrew Aziz, added 2026-12-05) is polled the same
 way but pushed to Discord instead of Bark — same channel as the
 watchlist-news push, via the `DISCORD_WEBHOOK_URL` secret on the
-delivery Worker. His Discord posts are converted to Traditional
-Chinese (HK) after translation (user asked for Traditional 2026-12-05);
-the other handles stay Simplified.
+delivery Worker. Traditional Chinese (HK) conversion after translation:
+Andrew Aziz's Discord posts (user asked 2026-12-05) and the four short
+sellers' Bark posts (user asked 2026-12-06); Unusual Whales, Cheddarflow
+and Walter Bloomberg stay Simplified.
 
 Chain: Cloudflare Worker cron `* * * * *` → `workflow_dispatch` → GitHub
 Actions (public repo, unlimited standard-runner minutes) → `poll.py` with
