@@ -64,7 +64,12 @@ const GLOSSARY =
   // 2026-12-06: short sellers go to Bark in Traditional; Kerrisdale and
   // Hunterbrook have no standard Chinese name, so keep them in English.
   // Citron is deliberately NOT here — 香橼 is the standard Chinese name.
-  "KERRISDALE CAPITAL=Kerrisdale Capital, HUNTERBROOK=Hunterbrook";
+  "KERRISDALE CAPITAL=Kerrisdale Capital, HUNTERBROOK=Hunterbrook, " +
+  // 2026-12-07: buy the dip was rendered 买了低点 (and 买跌 inverts the
+  // meaning outright); SPY was expanded as 道指ETF. Glossary nudges the
+  // model; fixBuyTheDip / fixSpyDow below guarantee it deterministically.
+  "BUY THE DIP=逢低买入, BOUGHT THE DIP=逢低买入, BUYING THE DIP=逢低买入, " +
+  "SPY=标普500 ETF";
 
 // 兜底：prompt 里的术语表只是提示，8B 小模型仍可能无视（Anthropic
 // 就翻车过一次）。原文含 Anthropic 时，译文里出现的人类学／音译一律
@@ -245,8 +250,50 @@ function fixLeftoverTrim(orig, zh) {
   return out;
 }
 
+// 2026-12-07: "buy/bought/buying the dip" must be 逢低买入. The model
+// renders it as 买了低点 (bought the exact low — wrong sense), 买入下跌,
+// or worst 买跌 — which in Chinese means betting on the fall, the
+// OPPOSITE of buying the dip. Deterministic guard: when the original
+// contains the phrase, replace the wrong renderings in both scripts.
+// Correct forms (逢低买入/逢低買入, 逢低买进, 抄底) are left alone.
+// 2026-12-07: $SPY tracks the S&P 500, not the Dow — the model expanded
+// $SPY as 道指ETF (the Dow ETF is DIA). When the original mentions SPY
+// and not DIA, replace the wrong expansion; `traditional` picks the
+// replacement script (finalizeZh = Simplified, post-conversion = Trad).
+function fixBuyTheDip(orig, zh) {
+  if (!/\b(?:buy|bought|buying)\s+the\s+dip\b/i.test(orig || "")) return zh;
+  let out = String(zh || "");
+  out = out
+    .replace(/买跌/g, "逢低买入")
+    .replace(/買跌/g, "逢低買入")
+    .replace(/买入了?下跌/g, "逢低买入")
+    .replace(/買入了?下跌/g, "逢低買入")
+    .replace(/买了下跌/g, "逢低买入")
+    .replace(/買了下跌/g, "逢低買入")
+    .replace(/买了低点/g, "逢低买入")
+    .replace(/買了低點/g, "逢低買入")
+    .replace(/买入低点/g, "逢低买入")
+    .replace(/買入低點/g, "逢低買入")
+    .replace(/在低点买入/g, "逢低买入")
+    .replace(/在低點買入/g, "逢低買入");
+  return out;
+}
+
+function fixSpyDow(orig, zh, traditional) {
+  if (!/\bSPY\b/i.test(orig || "")) return zh;
+  if (/\bDIA\b/i.test(orig || "")) return zh; // genuinely about both; don't guess
+  const target = traditional ? "標普500 ETF" : "标普500 ETF";
+  return String(zh || "")
+    .replace(/道琼斯ETF/g, target)
+    .replace(/道瓊斯ETF/g, target)
+    .replace(/道指ETF/g, target);
+}
+
 function finalizeZh(orig, zh) {
-  return fixLargeNumbers(orig, fixUntranslatableNames(orig, fixLeftoverTrim(orig, fixInventedClose(orig, zh))));
+  let out = fixLargeNumbers(orig, fixUntranslatableNames(orig, fixLeftoverTrim(orig, fixInventedClose(orig, zh))));
+  out = fixBuyTheDip(orig, out);
+  out = fixSpyDow(orig, out, false);
+  return out;
 }
 
 // 注：这里曾有一份只管 billion、且仅当原文和译文各恰好 1 个数字时才修的
@@ -676,6 +723,8 @@ async function pushOne(env, tweet) {
     // name guard to the converted text — the Traditional variants in
     // fixUntranslatableNames cover the converted form.
     zhText = fixUntranslatableNames(text, zhText);
+    zhText = fixBuyTheDip(text, zhText);
+    zhText = fixSpyDow(text, zhText, true);
   }
   const t = sgtTime(tweet.created_at);
   const body = t ? `${zhText} (${t} SGT)` : zhText;
@@ -722,7 +771,11 @@ export default {
         let tw = null;
         if (url.searchParams.get("convert")) {
           tw = await convertToTraditional(env, body);
-          if (tw) body = fixUntranslatableNames(text, tw);
+          if (tw) {
+            body = fixUntranslatableNames(text, tw);
+            body = fixBuyTheDip(text, body);
+            body = fixSpyDow(text, body, true);
+          }
         }
         if (url.pathname === "/test") {
           return new Response(JSON.stringify({ ok: true, zh: body, via: tw ? `${tr.via}+tw` : tr.via }), {
