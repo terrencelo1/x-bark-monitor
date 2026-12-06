@@ -60,7 +60,11 @@ const GLOSSARY =
   "NARROW LOSSES=收窄跌幅, EXTEND LOSSES=扩大跌幅, EXTEND GAINS=扩大涨幅, " +
   "ANTHROPIC=Anthropic, OPENAI=OpenAI, " +
   "UNUSUAL WHALES=Unusual Whales, CHEDDARFLOW=Cheddarflow, " +
-  "ANDREW AZIZ=Andrew Aziz, BEAR BULL TRADERS=Bear Bull Traders";
+  "ANDREW AZIZ=Andrew Aziz, BEAR BULL TRADERS=Bear Bull Traders, " +
+  // 2026-12-06: short sellers go to Bark in Traditional; Kerrisdale and
+  // Hunterbrook have no standard Chinese name, so keep them in English.
+  // Citron is deliberately NOT here — 香橼 is the standard Chinese name.
+  "KERRISDALE CAPITAL=Kerrisdale Capital, HUNTERBROOK=Hunterbrook";
 
 // 兜底：prompt 里的术语表只是提示，8B 小模型仍可能无视（Anthropic
 // 就翻车过一次）。原文含 Anthropic 时，译文里出现的人类学／音译一律
@@ -580,7 +584,14 @@ const SIMP_TO_TRAD = {
   "虽": "雖", "边": "邊", "亿": "億", "万": "萬", "乐": "樂", "惊": "驚",
   "评": "評", "论": "論", "续": "續", "约": "約", "纪": "紀", "录": "錄",
   "层": "層", "属": "屬", "额": "額", "预": "預", "测": "測", "据": "據",
-  "数": "數", "后": "後",
+  "数": "數", "后": "後", "橼": "櫞",
+  // 2026-12-06 second batch: observed misses in a Muddy Waters test
+  // (阅→閱, 夸→誇) plus other high-frequency single-mapping chars.
+  "阅": "閱", "夸": "誇", "写": "寫", "齐": "齊", "济": "濟",
+  "义": "義", "议": "議", "广": "廣", "应": "應", "严": "嚴",
+  "双": "雙", "仅": "僅", "压": "壓", "价": "價", "条": "條",
+  "务": "務", "赢": "贏", "赚": "賺", "赔": "賠", "亏": "虧",
+  "购": "購", "销": "銷", "营": "營", "业": "業", "绩": "績",
 };
 const SIMP_TO_TRAD_RE = new RegExp(`[${Object.keys(SIMP_TO_TRAD).join("")}]`, "g");
 
@@ -644,11 +655,19 @@ async function pushOne(env, tweet) {
     return { skipped: "translate failed", id: tweet.id };
   }
   if (!tr.zh || tr.zh === text) return { skipped: "no translation", id: tweet.id };
-  // Andrew Aziz → Discord is Traditional (HK); everyone else stays
-  // Simplified. Convert after all Simplified guards have run.
+  // Traditional (HK) labels: Andrew Aziz (Discord) and the four short
+  // sellers (Bark, switched 2026-12-06 at the user's request). Everyone
+  // else stays Simplified. Convert after all Simplified guards have run.
+  const TRADITIONAL_LABELS = new Set([
+    "Andrew Aziz",
+    "Muddy Waters Research",
+    "Citron Research",
+    "Kerrisdale Capital",
+    "Hunterbrook",
+  ]);
   let zhText = stripDividerLines(tr.zh);
   let via = tr.via;
-  if (label === "Andrew Aziz") {
+  if (TRADITIONAL_LABELS.has(label)) {
     const tw = await convertToTraditional(env, zhText);
     if (tw) { zhText = tw; via = `${via}+tw`; }
     // The converter itself re-transliterates names the translation kept
@@ -696,9 +715,17 @@ export default {
       try {
         const tr = await translateToZh(env, text);
         const t = sgtTime();
-        const body = t ? `${stripDividerLines(tr.zh)} (${t} SGT)` : stripDividerLines(tr.zh);
+        let body = t ? `${stripDividerLines(tr.zh)} (${t} SGT)` : stripDividerLines(tr.zh);
+        // 2026-12-06: /test?convert=1 also runs the Traditional conversion
+        // (same path pushOne uses for the Traditional labels) so the
+        // conversion can be verified without sending a real Bark push.
+        let tw = null;
+        if (url.searchParams.get("convert")) {
+          tw = await convertToTraditional(env, body);
+          if (tw) body = fixUntranslatableNames(text, tw);
+        }
         if (url.pathname === "/test") {
-          return new Response(JSON.stringify({ ok: true, zh: body, via: tr.via }), {
+          return new Response(JSON.stringify({ ok: true, zh: body, via: tw ? `${tr.via}+tw` : tr.via }), {
             status: 200, headers: { "Content-Type": "application/json" },
           });
         }
