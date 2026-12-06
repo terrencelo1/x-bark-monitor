@@ -14,10 +14,20 @@ Secrets (env, from GitHub Secrets — never commit real values):
   main account.
   WORKER_URL, WORKER_TOKEN — translate+Bark Worker /ingest endpoint.
 
-User IDs: resolved live each run via get_user_by_screen_name (no
-hard-coded guess). Fallback IDs below are the IDInfo lookups of
-2026-11-26: unusual_whales 1200616796295847936 (joined 2019-11-30),
-Cheddarflow 1004137473679679488 (joined 2018-06-05).
+User IDs: the fallback IDs below are used directly (2026-12-06, user
+chose B+A) — X user IDs never change, and all 8 were verified live in
+the 2026-12-06 run log, so the per-minute get_user_by_screen_name call
+is skipped. resolve_user_id still runs as a retry path: if a fetch with
+the fallback ID fails (and it is not a rate-limit error), the ID is
+resolved live and the fetch retried once. Handles without a fallback
+still resolve live first.
+
+Groups (POLL_GROUP env, default "all"): "fast" — Unusual Whales,
+Cheddarflow, Walter Bloomberg — polled every minute by poll.yml;
+"slow" — Andrew Aziz + the four short sellers — polled every 2 minutes
+by poll-slow.yml (they post rarely; at most ~1 extra minute of delay).
+The Cloudflare trigger Worker dispatches poll.yml every minute and
+poll-slow.yml on even UTC minutes. Manual runs with no env poll all 8.
 """
 import asyncio
 import json
@@ -27,16 +37,16 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 
 HANDLES = [
-    {"label": "Unusual Whales", "screen_name": "unusual_whales", "fallback_id": "1200616796295847936"},
-    {"label": "Cheddarflow", "screen_name": "Cheddarflow", "fallback_id": "1004137473679679488"},
+    {"label": "Unusual Whales", "screen_name": "unusual_whales", "fallback_id": "1200616796295847936", "group": "fast"},
+    {"label": "Cheddarflow", "screen_name": "Cheddarflow", "fallback_id": "1004137473679679488", "group": "fast"},
     # Walter Bloomberg (@DeItaone, ~53 posts/day) added 2026-11-27.
     # User ID resolved live 2026-11-27: 2704294333.
-    {"label": "Walter Bloomberg", "screen_name": "DeItaone", "fallback_id": "2704294333"},
+    {"label": "Walter Bloomberg", "screen_name": "DeItaone", "fallback_id": "2704294333", "group": "fast"},
     # Andrew Aziz (@BearBullTraders, day trader, author of "Mastering
     # Trading Psychology") added 2026-12-05 — Discord push only, NOT Bark.
     # User ID 900886328274898944 resolved 2026-12-05 via fxtwitter
     # (profile: 123,797 followers, joined Aug 2017, matches the screenshot).
-    {"label": "Andrew Aziz", "screen_name": "BearBullTraders", "fallback_id": "900886328274898944"},
+    {"label": "Andrew Aziz", "screen_name": "BearBullTraders", "fallback_id": "900886328274898944", "group": "slow"},
     # Four short sellers added 2026-12-06 — Bark push (same as the flow
     # accounts). All IDs resolved 2026-12-06 via fxtwitter, except Muddy
     # Waters (fxtwitter 404'd twice; resolved via live browser, same JSON).
@@ -44,10 +54,10 @@ HANDLES = [
     # (Sandra Brewster, 4 followers, 0 tweets) and @HunterbrookMedia does
     # not exist. Their posts are rare (a few per week each), so the added
     # KV/translation load is negligible; the cost is 4 more poll calls/min.
-    {"label": "Muddy Waters Research", "screen_name": "muddywatersre", "fallback_id": "168679374"},
-    {"label": "Citron Research", "screen_name": "CitronResearch", "fallback_id": "236953420"},
-    {"label": "Kerrisdale Capital", "screen_name": "KerrisdaleCap", "fallback_id": "486139568"},
-    {"label": "Hunterbrook", "screen_name": "hntrbrkmedia", "fallback_id": "1722264444322111488"},
+    {"label": "Muddy Waters Research", "screen_name": "muddywatersre", "fallback_id": "168679374", "group": "slow"},
+    {"label": "Citron Research", "screen_name": "CitronResearch", "fallback_id": "236953420", "group": "slow"},
+    {"label": "Kerrisdale Capital", "screen_name": "KerrisdaleCap", "fallback_id": "486139568", "group": "slow"},
+    {"label": "Hunterbrook", "screen_name": "hntrbrkmedia", "fallback_id": "1722264444322111488", "group": "slow"},
 ]
 
 MAX_PER_HANDLE = 10
@@ -140,6 +150,38 @@ async def resolve_user_id(client, handle):
         return None
 
 
+def _is_rate_limit(exc):
+    # A retry after a rate-limit error would just burn another call
+    # against the same limit, so the caller must not retry those.
+    name = type(exc).__name__
+    return "TooManyRequests" in name or "429" in str(exc)
+
+
+async def fetch_for_handle(client, handle):
+    # B (2026-12-06): use the verified fallback ID directly — one call
+    # per handle instead of two. Live resolution runs only as a retry
+    # path when the fallback fetch fails for a non-rate-limit reason
+    # (e.g. the ID stopped working); handles with no fallback still
+    # resolve live first, as before.
+    fb = handle.get("fallback_id")
+    if fb:
+        print(f"using fallback id {handle['screen_name']} -> {fb}")
+        try:
+            return await fetch_latest(client, fb)
+        except Exception as e:  # noqa: BLE001 — retry path below
+            if _is_rate_limit(e):
+                raise
+            print(f"fallback fetch failed for {handle['label']}: {e!r}; resolving live and retrying once")
+            uid = await resolve_user_id(client, handle)
+            if not uid:
+                return []
+            return await fetch_latest(client, uid)
+    uid = await resolve_user_id(client, handle)
+    if not uid:
+        return []
+    return await fetch_latest(client, uid)
+
+
 async def fetch_latest(client, user_id):
     tweets = await client.get_user_tweets(user_id, "Tweets")
     out = []
@@ -173,13 +215,13 @@ async def main():
     if not await client.is_logged_in():
         raise SystemExit("Cookies stale - re-export auth_token + ct0.")
 
+    group = os.environ.get("POLL_GROUP", "all")
+    handles = [h for h in HANDLES if group == "all" or h.get("group", "fast") == group]
+    print(f"poll group: {group} ({len(handles)} handles)")
     payload = {"tweets": []}
-    for h in HANDLES:
+    for h in handles:
         try:
-            user_id = await resolve_user_id(client, h)
-            if not user_id:
-                continue
-            items = await fetch_latest(client, user_id)
+            items = await fetch_for_handle(client, h)
         except Exception as e:  # noqa: BLE001 — one handle failing must not kill the other
             print(f"fetch failed for {h['label']}: {e!r}")
             continue
