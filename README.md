@@ -78,11 +78,17 @@ Worker trigger 0s + Actions queue/boot 20-30s + pip (cached) ~5s
 
 - X changes GraphQL every 2-4 weeks → upgrade twifork + re-export cookies.
 - Cookie stale → `is_logged_in()` false → poll.py exits non-zero; check the run log.
-- Rate limit: `get_user_tweets` 50 / 15 min per account; 8 handles × 1/min = 480/hr,
-  well over the 200/hr paper budget — but the 3-handle setup (180/hr) ran clean
-  since 2026-11-27 and the 4-handle setup (240/hr) ran clean since 2026-12-05,
-  so the paper figure is conservative; a failed poll is graceful anyway (the
-  next minute's latest-10 fetch recovers missed tweets inside the 3h staleness
-  window). Watch the Actions logs for a day after adding handles 5-8; if
-  rate-limit errors appear, poll the four short sellers on alternate minutes
-  (their posts are rare, so a 2-minute delay costs nothing).
+- Rate limit: `get_user_tweets` 50 / 15 min per account. Since 2026-12-06
+  (user chose B+A): the poller uses the verified fallback IDs directly
+  and only resolves live if a fetch fails, so the resolve call is gone
+  from the normal path; the fast group (Unusual Whales, Cheddarflow,
+  Walter Bloomberg) polls every minute via `poll.yml`, the slow group
+  (Andrew Aziz + four short sellers) every 2 minutes via `poll-slow.yml`
+  (trigger Worker dispatches it on even UTC minutes). Total is now
+  3×60 + 5×30 = 330 calls/hr, down from 960/hr — still over the 200/hr
+  paper budget, but the 3-handle setup (180/hr) ran clean since
+  2026-11-27 and the 8-handle setup ran clean since 2026-12-06, so the
+  paper figure is conservative. A failed poll is graceful anyway (the
+  next minute's latest-10 fetch recovers missed tweets inside the 3h
+  staleness window). Watch the Actions logs; if rate-limit errors appear,
+  the next step is a slower cadence for the slow group.
