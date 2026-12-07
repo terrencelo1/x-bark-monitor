@@ -69,7 +69,10 @@ const GLOSSARY =
   // meaning outright); SPY was expanded as 道指ETF. Glossary nudges the
   // model; fixBuyTheDip / fixSpyDow below guarantee it deterministically.
   "BUY THE DIP=逢低买入, BOUGHT THE DIP=逢低买入, BUYING THE DIP=逢低买入, " +
-  "SPY=标普500 ETF";
+  "SPY=标普500 ETF, COREWEAVE=CoreWeave, " +
+  // 2026-12-07: premarket was rendered 前市交易 (morning session — wrong).
+  "PREMARKET=盘前, PREMARKET TRADING=盘前交易, AFTER HOURS=盘后, " +
+  "AFTER-HOURS TRADING=盘后交易";
 
 // 兜底：prompt 里的术语表只是提示，8B 小模型仍可能无视（Anthropic
 // 就翻车过一次）。原文含 Anthropic 时，译文里出现的人类学／音译一律
@@ -289,10 +292,48 @@ function fixSpyDow(orig, zh, traditional) {
     .replace(/道指ETF/g, target);
 }
 
+// 2026-12-07: COREWEAVE must stay CoreWeave (CRWV is a watchlist
+// stock). The model intermittently invents a transliteration — observed
+// "核心勒合", which is nonsense. The glossary nudges it; this guard
+// repairs the observed variant deterministically. 核心勒合 is identical
+// in both scripts, so one replacement covers both paths.
+// 2026-12-07: premarket is 盘前, after-hours is 盘后 — never 前市/后市.
+// 前市 means the morning session (HK usage) and 后市 means the market
+// outlook, so both are wrong here. The premarket guard replaces bare
+// 前市 too (when the original says premarket, any 前市 came from it);
+// the after-hours guard only replaces the compounds 后市交易/后市交投,
+// because bare 后市 is often a legitimate "outlook".
+function fixCoreWeave(orig, zh) {
+  if (!/coreweave|\bCRWV\b/i.test(orig || "")) return zh;
+  return String(zh || "").replace(/核心勒合/g, "CoreWeave");
+}
+
+function fixMarketSessions(orig, zh, traditional) {
+  let out = String(zh || "");
+  if (/premarket/i.test(orig || "")) {
+    const pre = traditional ? "盤前" : "盘前";
+    out = out
+      .replace(/前市交易/g, `${pre}交易`)
+      .replace(/前市交投/g, `${pre}交易`)
+      .replace(/前市/g, pre);
+  }
+  if (/after[\s-]?hours/i.test(orig || "")) {
+    const post = traditional ? "盤後" : "盘后";
+    out = out
+      .replace(/后市交易/g, `${post}交易`)
+      .replace(/後市交易/g, `${post}交易`)
+      .replace(/后市交投/g, `${post}交易`)
+      .replace(/後市交投/g, `${post}交易`);
+  }
+  return out;
+}
+
 function finalizeZh(orig, zh) {
   let out = fixLargeNumbers(orig, fixUntranslatableNames(orig, fixLeftoverTrim(orig, fixInventedClose(orig, zh))));
   out = fixBuyTheDip(orig, out);
   out = fixSpyDow(orig, out, false);
+  out = fixCoreWeave(orig, out);
+  out = fixMarketSessions(orig, out, false);
   return out;
 }
 
@@ -725,6 +766,8 @@ async function pushOne(env, tweet) {
     zhText = fixUntranslatableNames(text, zhText);
     zhText = fixBuyTheDip(text, zhText);
     zhText = fixSpyDow(text, zhText, true);
+    zhText = fixCoreWeave(text, zhText);
+    zhText = fixMarketSessions(text, zhText, true);
   }
   const t = sgtTime(tweet.created_at);
   const body = t ? `${zhText} (${t} SGT)` : zhText;
@@ -775,6 +818,8 @@ export default {
             body = fixUntranslatableNames(text, tw);
             body = fixBuyTheDip(text, body);
             body = fixSpyDow(text, body, true);
+            body = fixCoreWeave(text, body);
+            body = fixMarketSessions(text, body, true);
           }
         }
         if (url.pathname === "/test") {
