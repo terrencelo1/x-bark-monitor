@@ -305,7 +305,12 @@ function fixSpyDow(orig, zh, traditional) {
 // because bare 后市 is often a legitimate "outlook".
 function fixCoreWeave(orig, zh) {
   if (!/coreweave|\bCRWV\b/i.test(orig || "")) return zh;
-  return String(zh || "").replace(/核心勒合/g, "CoreWeave");
+  // 核心勒合：翻译模型造的音译；核心韌帶/核心韧带：繁简转换模型造的
+  // （韌帶 = ligament，完全是错的）。两个变体都是实测出现过的。
+  return String(zh || "")
+    .replace(/核心勒合/g, "CoreWeave")
+    .replace(/核心韌帶/g, "CoreWeave")
+    .replace(/核心韧带/g, "CoreWeave");
 }
 
 function fixMarketSessions(orig, zh, traditional) {
