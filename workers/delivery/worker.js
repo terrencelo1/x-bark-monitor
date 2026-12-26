@@ -779,12 +779,21 @@ async function pushOne(env, tweet) {
   // Andrew Aziz goes to Discord, not Bark (user 2026-12-05). Everyone
   // else keeps the existing Bark route. The KV seen:/last: writes in the
   // /ingest handler key off r.ok either way, so dedupe is unchanged.
+  // Archive fields for the news Space (GET /items), added 2026-12-27.
+  const archive = {
+    source: label,
+    title_zh: zhText,
+    title: text,
+    link: tweet.url || "",
+    published_at: tweet.created_at || new Date().toISOString(),
+    pushed_at: new Date().toISOString(),
+  };
   if (label === "Andrew Aziz") {
     const dc = await sendDiscord(env, label, body, tweet.url || "");
-    return { ok: dc.ok, id: tweet.id, via, discord: dc, body };
+    return { ok: dc.ok, id: tweet.id, via, discord: dc, body, archive };
   }
   const bk = await sendBark(env, label, body, label, tweet.url || "");
-  return { ok: bk.ok, id: tweet.id, via, bark: bk, body };
+  return { ok: bk.ok, id: tweet.id, via, bark: bk, body, archive };
 }
 
 export default {
@@ -792,6 +801,19 @@ export default {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/") {
       return new Response("x-bark-delivery ok", { status: 200 });
+    }
+    // Public read-only archive for the news Space (posts are public;
+    // same posture as watchlist-news). Newest first.
+    if (request.method === "GET" && url.pathname === "/items") {
+      let items = [];
+      try {
+        const raw = env.STATE ? await env.STATE.get("archive") : null;
+        if (raw) items = JSON.parse(raw).slice(-100).reverse();
+      } catch (e) { console.log("archive read failed:", String(e)); }
+      return new Response(JSON.stringify({ generated_at: new Date().toISOString(), items }, null, 2), {
+        status: 200,
+        headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
+      });
     }
     if (request.method === "GET" && url.pathname === "/status") {
       const kv = env.STATE;
@@ -873,6 +895,15 @@ export default {
         }
       }
       const pushed = results.filter((r) => r.ok).length;
+      // Archive pushed items for the news Space (one KV write per batch).
+      if (kv && pushed > 0) {
+        try {
+          const raw = await kv.get("archive");
+          const arc = raw ? JSON.parse(raw) : [];
+          for (const r of results) if (r.ok && r.archive) arc.push(r.archive);
+          await kv.put("archive", JSON.stringify(arc.slice(-150)));
+        } catch (e) { console.log("kv archive write failed:", String(e)); }
+      }
       return new Response(JSON.stringify({ ok: true, received: tweets.length, pushed, results }), {
         status: 200, headers: { "Content-Type": "application/json" },
       });
