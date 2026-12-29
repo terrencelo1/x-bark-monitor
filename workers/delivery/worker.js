@@ -808,7 +808,7 @@ export default {
       let items = [];
       try {
         const raw = env.STATE ? await env.STATE.get("archive") : null;
-        if (raw) items = JSON.parse(raw).slice(-100).reverse();
+        if (raw) items = JSON.parse(raw).slice(-200).reverse();
       } catch (e) { console.log("archive read failed:", String(e)); }
       return new Response(JSON.stringify({ generated_at: new Date().toISOString(), items }, null, 2), {
         status: 200,
@@ -901,7 +901,7 @@ export default {
           const raw = await kv.get("archive");
           const arc = raw ? JSON.parse(raw) : [];
           for (const r of results) if (r.ok && r.archive) arc.push(r.archive);
-          await kv.put("archive", JSON.stringify(arc.slice(-150)));
+          await kv.put("archive", JSON.stringify(arc.slice(-400)));
         } catch (e) { console.log("kv archive write failed:", String(e)); }
       }
       return new Response(JSON.stringify({ ok: true, received: tweets.length, pushed, results }), {
