@@ -752,7 +752,6 @@ async function pushOne(env, tweet) {
   // sellers (Bark, switched 2026-12-06 at the user's request). Everyone
   // else stays Simplified. Convert after all Simplified guards have run.
   const TRADITIONAL_LABELS = new Set([
-    "Andrew Aziz",
     "Muddy Waters Research",
     "Citron Research",
     "Kerrisdale Capital",
@@ -788,10 +787,7 @@ async function pushOne(env, tweet) {
     published_at: tweet.created_at || new Date().toISOString(),
     pushed_at: new Date().toISOString(),
   };
-  if (label === "Andrew Aziz") {
-    const dc = await sendDiscord(env, label, body, tweet.url || "");
-    return { ok: dc.ok, id: tweet.id, via, discord: dc, body, archive };
-  }
+  // Andrew Aziz tracking removed 2026-12-29 (user request); all labels Bark.
   const bk = await sendBark(env, label, body, label, tweet.url || "");
   return { ok: bk.ok, id: tweet.id, via, bark: bk, body, archive };
 }
@@ -819,8 +815,13 @@ export default {
       const kv = env.STATE;
       const out = {};
       if (kv) {
-        for (const s of ["Unusual Whales", "Cheddarflow", "Walter Bloomberg", "Andrew Aziz", "Muddy Waters Research", "Citron Research", "Kerrisdale Capital", "Hunterbrook"]) {
-          out[`last:${s}`] = await kv.get(`last:${s}`);
+        // 2026-12-29 KV-write optimization: last-pushed IDs live in one
+        // "last" JSON key (was one last:<label> key written per item).
+        // Andrew Aziz removed the same day (user: stop tracking).
+        let lastMap = {};
+        try { lastMap = JSON.parse((await kv.get("last")) || "{}"); } catch { lastMap = {}; }
+        for (const s of ["Unusual Whales", "Cheddarflow", "Walter Bloomberg", "Muddy Waters Research", "Citron Research", "Kerrisdale Capital", "Hunterbrook"]) {
+          out[`last:${s}`] = lastMap[s] || (await kv.get(`last:${s}`));
         }
       }
       return new Response(JSON.stringify({ ok: true, ...out }, null, 2), {
@@ -875,24 +876,45 @@ export default {
       const tweets = Array.isArray(payload && payload.tweets) ? payload.tweets : [];
       const kv = env.STATE;
       const results = [];
+      // 2026-12-29 KV-write optimization: dedupe by snowflake ID
+      // comparison against the per-label last-pushed ID (one "last"
+      // JSON key, read once and written once per batch) instead of a
+      // seen:<id> + last:<label> write per pushed item. The poller
+      // sends oldest-first, so id <= last means already delivered.
+      let lastMap = {};
+      if (kv) {
+        try {
+          const raw = await kv.get("last");
+          if (raw) lastMap = JSON.parse(raw);
+          else {
+            // One-time migration from the old per-label keys.
+            for (const s of ["Unusual Whales", "Cheddarflow", "Walter Bloomberg", "Muddy Waters Research", "Citron Research", "Kerrisdale Capital", "Hunterbrook"]) {
+              const v = await kv.get(`last:${s}`);
+              if (v) lastMap[s] = v;
+            }
+          }
+        } catch (e) { console.log("kv last read failed:", String(e)); }
+      }
+      const batchSeen = new Set();
+      let lastChanged = false;
       for (const t of tweets) {
         const id = String(t.id || "");
         const label = sourceLabel(t.source);
         if (!id) { results.push({ skipped: "no id" }); continue; }
-        if (kv) {
-          // Burst guard: seen id within 24h -> skip even if last: pointer moved.
-          try {
-            if (await kv.get(`seen:${id}`)) { results.push({ skipped: "seen", id }); continue; }
-          } catch (e) { console.log("kv seen read failed:", String(e)); }
-        }
+        if (batchSeen.has(id)) { results.push({ skipped: "seen", id }); continue; }
+        const lastId = lastMap[label];
+        if (lastId && BigInt(id) <= BigInt(lastId)) { results.push({ skipped: "seen", id }); continue; }
+        batchSeen.add(id);
         const r = await pushOne(env, t);
         results.push(r);
-        if (kv && r.ok) {
-          try {
-            await kv.put(`seen:${id}`, "1", { expirationTtl: 86400 });
-            await kv.put(`last:${label}`, id);
-          } catch (e) { console.log("kv write failed:", String(e)); }
+        if (r.ok && (!lastId || BigInt(id) > BigInt(lastId))) {
+          lastMap[label] = id;
+          lastChanged = true;
         }
+      }
+      if (kv && lastChanged) {
+        try { await kv.put("last", JSON.stringify(lastMap)); }
+        catch (e) { console.log("kv last write failed:", String(e)); }
       }
       const pushed = results.filter((r) => r.ok).length;
       // Archive pushed items for the news Space (one KV write per batch).
