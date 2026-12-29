@@ -42,11 +42,7 @@ HANDLES = [
     # Walter Bloomberg (@DeItaone, ~53 posts/day) added 2026-11-27.
     # User ID resolved live 2026-11-27: 2704294333.
     {"label": "Walter Bloomberg", "screen_name": "DeItaone", "fallback_id": "2704294333", "group": "fast"},
-    # Andrew Aziz (@BearBullTraders, day trader, author of "Mastering
-    # Trading Psychology") added 2026-12-05 — Discord push only, NOT Bark.
-    # User ID 900886328274898944 resolved 2026-12-05 via fxtwitter
-    # (profile: 123,797 followers, joined Aug 2017, matches the screenshot).
-    {"label": "Andrew Aziz", "screen_name": "BearBullTraders", "fallback_id": "900886328274898944", "group": "slow"},
+    # Andrew Aziz removed 2026-12-29 at the user's request (stop tracking).
     # Four short sellers added 2026-12-06 — Bark push (same as the flow
     # accounts). All IDs resolved 2026-12-06 via fxtwitter, except Muddy
     # Waters (fxtwitter 404'd twice; resolved via live browser, same JSON).
